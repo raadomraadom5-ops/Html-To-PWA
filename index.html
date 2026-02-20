@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>PWA Engine Pro</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+    <style>
+        :root { --android: #3ddc84; --bg: #1a1a1b; }
+        body { font-family: 'Segoe UI', sans-serif; background: var(--bg); color: white; padding: 20px; display: flex; justify-content: center; }
+        .builder-card { background: #2d2d2e; padding: 25px; border-radius: 24px; width: 100%; max-width: 450px; border: 1px solid #3d3d3e; }
+        h2 { color: var(--android); text-align: center; margin-bottom: 25px; }
+        .input-box { margin-bottom: 15px; }
+        label { display: block; font-size: 0.8rem; color: #9aa0a6; margin-bottom: 5px; }
+        input { width: 100%; padding: 12px; background: #3c4043; border: 1px solid #5f6368; color: white; border-radius: 8px; box-sizing: border-box; }
+        .btn-zip { width: 100%; padding: 16px; background: var(--android); color: #073042; border: none; border-radius: 50px; font-weight: bold; cursor: pointer; font-size: 1rem; margin-top: 20px; box-shadow: 0 4px 15px rgba(61, 220, 132, 0.3); }
+        .status-msg { text-align: center; font-size: 0.85rem; margin-top: 15px; color: #8ab4f8; }
+    </style>
+</head>
+<body>
+
+<div class="builder-card">
+    <h2>PWA Builder</h2>
+    
+    <div class="input-box">
+        <label>Application Name</label>
+        <input type="text" id="appName" placeholder="e.g. My Pro App">
+    </div>
+
+    <div class="input-box">
+        <label>Main HTML File (index.html)</label>
+        <input type="file" id="htmlFile" accept=".html">
+    </div>
+
+    <div class="input-box">
+        <label>App Icon (PNG)</label>
+        <input type="file" id="iconFile" accept="image/png">
+    </div>
+
+    <button class="btn-zip" onclick="createAdvancedPWA()">GENERATE PWA PACKAGE</button>
+    <div id="status" class="status-msg"></div>
+</div>
+
+<script>
+    async function createAdvancedPWA() {
+        const name = document.getElementById('appName').value;
+        const htmlInput = document.getElementById('htmlFile');
+        const iconInput = document.getElementById('iconFile');
+        const status = document.getElementById('status');
+
+        if (!name || !htmlInput.files[0]) {
+            alert("Please provide a name and an HTML file");
+            return;
+        }
+
+        status.innerText = "Processing...";
+        const zip = new JSZip();
+
+        const apiScript = `
+    <link rel="manifest" href="manifest.json">
+    <style>
+        #pwa-install-btn { display: none; position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: #3ddc84; color: #000; border: none; padding: 12px 24px; border-radius: 50px; font-weight: bold; z-index: 9999; }
+    </style>
+    <button id="pwa-install-btn">INSTALL APP</button>
+
+    <script>
+        let deferredPrompt;
+        const installBtn = document.getElementById('pwa-install-btn');
+
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredPrompt = e;
+            installBtn.style.display = 'block';
+        });
+
+        installBtn.addEventListener('click', async () => {
+            if (deferredPrompt) {
+                deferredPrompt.prompt();
+                const { outcome } = await deferredPrompt.userChoice;
+                deferredPrompt = null;
+                installBtn.style.display = 'none';
+            }
+        });
+
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('sw.js');
+        }
+    <\/script>
+</head>`;
+
+        let userHtml = await htmlInput.files[0].text();
+        userHtml = userHtml.replace('</head>', apiScript);
+
+        const manifest = {
+            "name": name,
+            "short_name": name,
+            "start_url": "index.html",
+            "display": "standalone",
+            "orientation": "portrait",
+            "background_color": "#1a1a1b",
+            "theme_color": "#3ddc84",
+            "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
+        };
+
+        const sw = `
+const CACHE = 'pwa-v1';
+const ASSETS = ['index.html', 'manifest.json', 'icon.png'];
+
+self.addEventListener('install', (e) => {
+    e.waitUntil(caches.open(CACHE).then(c => c.addAll(ASSETS)));
+});
+
+self.addEventListener('fetch', (e) => {
+    e.respondWith(caches.match(e.request).then(res => res || fetch(e.request)));
+});`;
+
+        zip.file("index.html", userHtml);
+        zip.file("manifest.json", JSON.stringify(manifest, null, 2));
+        zip.file("sw.js", sw);
+        if (iconInput.files[0]) {
+            zip.file("icon.png", iconInput.files[0]);
+        }
+
+        const content = await zip.generateAsync({type:"blob"});
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(content);
+        link.download = "pwa_package.zip";
+        link.click();
+        status.innerText = "Package Generated Successfully!";
+    }
+</script>
+</body>
+</html>
